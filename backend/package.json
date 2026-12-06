@@ -21,7 +21,7 @@
     "supertest": "^7.2.2"
   },
   "dependencies": {
-    "@node-llm/core": "^1.16.1",
+    "@node-llm/core": "^1.23.1",
     "ae-cvss-calculator": "^1.0.9",
     "angular-expressions": "^1.5.4",
     "archiver": "^7.0.1",
