@@ -45,8 +45,8 @@
     "vuedraggable": "^4.1.0"
   },
   "devDependencies": {
-    "@quasar/app-webpack": "^4.3.1",
-    "@quasar/cli": "^2.5.0",
+    "@quasar/app-webpack": "^4.4.5",
+    "@quasar/cli": "^5.0.10",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vitest/coverage-v8": "^4.0.16",
     "@vue/test-utils": "^2.4.6",
