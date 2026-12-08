@@ -146,6 +146,9 @@
 							</q-item-section>
 							<q-item-section v-if="audit.type === 'multi'">{{$t('audits')}} ({{audit.findings.length || 0}})</q-item-section>
 							<q-item-section v-else>{{$t('findings')}} ({{audit.findings.length || 0}})</q-item-section>
+							<q-item-section side v-if="frontEndAuditState === AUDIT_VIEW_STATE.EDIT && audit.type === 'default' && audit.findings.length">
+								<AutoVulnId :audit-id="auditId" :fields="customFields" @updated="getAudit" />
+							</q-item-section>
 							<q-item-section avatar>
 								<q-btn
 								data-testid="add-finding-button"
@@ -392,6 +395,7 @@ import draggable from 'vuedraggable'
 import AuditQaSidebar from '@/components/audit-qa-sidebar.vue'
 
 import AuditService from '@/services/audit';
+import AutoVulnId from '@/components/auto-vuln-id.vue';
 import { useUserStore } from 'src/stores/user'
 import DataService from '@/services/data';
 import DraftRecoveryService from '@/services/draft-recovery';
@@ -468,6 +472,7 @@ export default {
 	},
 
 	components: {
+		AutoVulnId,
 		draggable,
 		AuditQaSidebar
 	},

@@ -317,6 +317,69 @@ module.exports = function(app, io) {
     });
 
     // Get finding of audit
+    app.post("/api/audits/:auditId/finding-ids/preview", acl.hasPermission('audits:update'), findingIds(false));
+    app.put("/api/audits/:auditId/finding-ids", acl.hasPermission('audits:update'), findingIds(true));
+
+    function findingIds(apply) {
+        return async function(req, res) {
+            const {fieldId, prefix, revision} = req.body || {};
+            const objectId = /^[a-f0-9]{24}$/i;
+            if (!objectId.test(req.params.auditId) || typeof fieldId !== 'string' || !objectId.test(fieldId))
+                return Response.BadParameters(res, 'Invalid audit or custom field ID.');
+            const {createHash} = require('node:crypto');
+            const {buildPlan, eligibleField, fieldMatches} = require('../lib/finding-ids');
+            const query = {_id: req.params.auditId};
+            if (!acl.isAllowed(req.decodedToken.roles, 'audits:update-all'))
+                query.$or = [{creator: req.decodedToken.id}, {collaborators: req.decodedToken.id}];
+
+            const audit = await Audit.findOne(query).select('type state updatedAt findings').lean();
+            if (!audit) return Response.NotFound(res, 'Audit not found or insufficient privileges.');
+            if (audit.state !== 'EDIT' || (audit.type && audit.type !== 'default'))
+                return Response.Forbidden(res, 'Finding IDs can only be assigned in editable standard audits.');
+            const field = await require('mongoose').model('CustomField').findById(fieldId).lean();
+            if (!eligibleField(field))
+                return Response.BadParameters(res, 'Choose a single-line custom field that applies to all findings.');
+
+            const settings = await Settings.getAll();
+            let rows;
+            try {
+                rows = buildPlan(audit.findings, fieldId, prefix, finding => Audit.getFindingBaseScore(settings, finding));
+            } catch (error) {
+                return Response.BadParameters(res, error.message);
+            }
+            const fingerprint = createHash('sha256')
+                .update(JSON.stringify([String(audit._id), audit.updatedAt, fieldId, prefix, rows]))
+                .digest('hex');
+            if (!apply) return Response.Ok(res, {rows, revision: fingerprint});
+            const conflict = () => Response.Custom(res, 'error', 409, 'The audit changed. Generate a new preview.');
+            if (revision !== fingerprint) return conflict();
+
+            const changes = {};
+            for (const row of rows) {
+                if (row.current === row.proposed) continue;
+                const fields = audit.findings[row.index].customFields || [];
+                const index = fields.findIndex(entry => fieldMatches(entry, fieldId));
+                const path = `findings.${row.index}.customFields`;
+                if (index >= 0) changes[`${path}.${index}.text`] = row.proposed;
+                else {
+                    const {_id, label, display, displaySub, fieldType, required, size, offset} = field;
+                    changes[path] = [...fields, {customField: {_id, label, display, displaySub, fieldType, required, size, offset}, text: row.proposed}];
+                }
+            }
+            const count = Object.keys(changes).length;
+            if (!count) return Response.Ok(res, {updated: 0});
+            if (settings.reviews.enabled && settings.reviews.private.removeApprovalsUponUpdate)
+                changes.approvals = [];
+            const result = await Audit.updateOne(
+                {...query, state: 'EDIT', updatedAt: audit.updatedAt ?? null},
+                {$set: changes}
+            );
+            if (!result.matchedCount) return conflict();
+            io.to(req.params.auditId).emit('updateAudit');
+            return Response.Ok(res, {updated: count});
+        };
+    }
+
     app.get("/api/audits/:auditId/findings/:findingId", acl.hasPermission('audits:read'), function(req, res) {
         Audit.getFinding(acl.isAllowed(req.decodedToken.roles, 'audits:read-all'), req.params.auditId, req.decodedToken.id, req.params.findingId)
         .then(msg => Response.Ok(res, msg))
