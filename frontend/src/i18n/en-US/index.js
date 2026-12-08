@@ -1,4 +1,15 @@
 export default {
+    autoVulnId: {
+        field: 'Finding ID field',
+        order: 'IDs are assigned by base CVSS across all categories. Unscored findings go last.',
+        current: 'Current ID',
+        proposed: 'Proposed ID',
+        overwrite: 'Replace the existing IDs shown in the preview',
+        close: 'Close',
+        preview: 'Preview',
+        apply: 'Apply IDs',
+        error: 'Could not complete the request. Generate a new preview.'
+    },
     generalSettings: 'General Settings',
     changeDisplayLanguage: 'Display Language',
     changeDisplayLanguageInfo: 'Choose your preferred default language',

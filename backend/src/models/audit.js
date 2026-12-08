@@ -924,6 +924,10 @@ AuditSchema.statics.deleteSection = (isAdmin, auditId, userId, sectionId) => {
     })
 }
 
+AuditSchema.statics.getFindingBaseScore = function(settings, finding) {
+    return getSafeCvssScoreData(settings, finding)?.baseScore;
+};
+
 function getSafeCvssScoreData(settings, finding) {
     try {
         if (settings.report.public.scoringMethods.CVSS4 && finding.cvssv4) {
