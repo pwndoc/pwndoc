@@ -472,9 +472,16 @@ AuditSchema.statics.delete = (isAdmin, auditId, userId) => {
         if (!isAdmin)
             query.or([{creator: userId}])
         return query.exec()               
-        .then((row) => {
+        .then(async (row) => {
             if (!row)
                 throw({fn: 'NotFound', message: 'Audit not found or Insufficient Privileges'})
+
+            if (row.type === 'multi') {
+                await Audit.updateMany({
+                    parentId: row._id,
+                    $or: [{type: 'default'}, {type: {$exists: false}}]
+                }, {$set: {parentId: null}}).exec()
+            }
             
             resolve(row)
         })
