@@ -512,6 +512,34 @@ module.exports = function(request, app) {
         expect(response.status).toBe(200)
       })
 
+      it('Makes default child audits available again when a multi-phase parent is deleted', async () => {
+        var cookie = [`token=JWT ${adminToken}`]
+        var response = await request(app).post('/api/audits')
+          .set('Cookie', cookie)
+          .send({name: 'Multi-phase parent to delete', language: 'en', auditType: 'Web', type: 'multi'})
+        expect(response.status).toBe(201)
+        var multiAuditId = response.body.datas.audit._id
+
+        response = await request(app).post('/api/audits')
+          .set('Cookie', cookie)
+          .send({name: 'Child of deleted multi-phase audit', language: 'en', auditType: 'Web', parentId: multiAuditId})
+        expect(response.status).toBe(201)
+        var linkedAudit = response.body.datas.audit
+        expect(linkedAudit.parentId).toBe(multiAuditId)
+
+        response = await request(app).delete(`/api/audits/${multiAuditId}`).set('Cookie', cookie)
+        expect(response.status).toBe(200)
+
+        var listResponse = await request(app).get('/api/audits?type=default').set('Cookie', cookie)
+        response = await request(app).delete(`/api/audits/${linkedAudit._id}`).set('Cookie', cookie)
+        expect(response.status).toBe(200)
+
+        expect(listResponse.status).toBe(200)
+        expect(listResponse.body.datas.filter(audit => !audit.parentId)).toEqual(
+          expect.arrayContaining([expect.objectContaining({_id: linkedAudit._id})])
+        )
+      })
+
       it('Updates parent metadata, unlinks child, and deletes created audits', async () => {
         var response = await request(app).put(`/api/audits/${childAuditId}/updateParent`)
           .set('Cookie', [`token=JWT ${adminToken}`])
