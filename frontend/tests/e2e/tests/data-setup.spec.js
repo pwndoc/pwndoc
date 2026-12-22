@@ -216,6 +216,9 @@ test.describe('Collaborators', () => {
     await page.getByTestId('edit-collaborator-submit-button').click();
 
     await expect(page.getByText(/collaborator updated successfully/i)).toBeVisible();
+
+    const response = await page.request.get('/api/users/mjones');
+    expect((await response.json()).datas.enabled).toBe(false);
   });
 });
 
