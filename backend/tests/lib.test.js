@@ -1208,6 +1208,20 @@ module.exports = function () {
         expect(rendered.findings[0].cvss4.cellColor).toContain('4A86E8')
       })
 
+      it('Skips custom fields that have no label', async () => {
+        var loader = loadReportGenerator()
+        var audit = buildAuditFixture()
+        // what is left once a custom field definition is deleted
+        var orphan = { customField: null, text: 'orphan' }
+        audit.customFields.push(orphan)
+        audit.findings[0].customFields.push(orphan)
+        audit.sections[1].customFields.push(orphan)
+
+        await loader.reportGenerator.generateDoc(audit)
+
+        expect(loader.getCapturedData().findings).toHaveLength(2)
+      })
+
       it('Falls back when custom filters are missing and image module initialization fails', async () => {
         var loader = loadReportGenerator({ throwImageModule: true })
         var buffer = await loader.reportGenerator.generateDoc(buildAuditFixture())

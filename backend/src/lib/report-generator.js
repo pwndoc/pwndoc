@@ -567,8 +567,10 @@ async function prepAuditData(data, settings) {
     result.date_end = data.date_end || "undefined"
     if (data.customFields) {
         for (var field of data.customFields) {
-            var fieldType = field.customField.fieldType
-            var label = field.customField.label
+            var fieldType = field.customField?.fieldType
+            var label = field.customField?.label
+            // a deleted or incomplete custom field has no name to use as a tag
+            if (!label) continue
 
             if (fieldType === 'text')
                 result[_.deburr(label.toLowerCase()).replace(/\s/g, '')] = await splitHTMLParagraphs(field.text)
@@ -727,6 +729,7 @@ async function prepAuditData(data, settings) {
                     var fieldType = field.fieldType
                     var label = field.label
                 }
+                if (!label) continue
                 if (fieldType === 'text')
                     tmpFinding[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\w]/g, '_')] = await splitHTMLParagraphs(field.text)
                 else if (fieldType !== 'space')
@@ -760,8 +763,9 @@ async function prepAuditData(data, settings) {
             formatSection.text = await splitHTMLParagraphs(section.text)
         else if (section.customFields) {
             for (field of section.customFields) {
-                var fieldType = field.customField.fieldType
-                var label = field.customField.label
+                var fieldType = field.customField?.fieldType
+                var label = field.customField?.label
+                if (!label) continue
                 if (fieldType === 'text')
                     formatSection[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\w]/g, '_')] = await splitHTMLParagraphs(field.text)
                 else if (fieldType !== 'space')
