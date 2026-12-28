@@ -5,48 +5,232 @@ var domutils = require("domutils")
 const render = require('dom-serializer').default
 const hljs = require('highlight.js');
 
-function html2ooxml(html, style = '') {
+const RTL_STRONG_RE = /[\u0591-\u07FF\u200F\uFB1D-\uFDFD\uFE70-\uFEFC]/
+const LTR_STRONG_RE = /[A-Za-z]/
+const TRAILING_NEUTRAL_RE = /^([\s\S]*?)([\s.,;:!?،؛؟)\]}>»"']+)$/
+
+function isRtlLanguage(lang) {
+    return typeof lang === 'string' && /^(fa|ar|he|ur)(-|$)/i.test(lang.trim())
+}
+
+function getBidiLangTag(lang) {
+    if (!lang || typeof lang !== 'string') return 'fa-IR'
+    const normalized = lang.trim().toLowerCase()
+    if (normalized === 'fa' || normalized.startsWith('fa-')) return 'fa-IR'
+    if (normalized === 'ar' || normalized.startsWith('ar-')) return 'ar-SA'
+    if (normalized === 'he' || normalized.startsWith('he-')) return 'he-IL'
+    if (normalized === 'ur' || normalized.startsWith('ur-')) return 'ur-PK'
+    return lang
+}
+
+function containsRtl(text) {
+    return typeof text === 'string' && RTL_STRONG_RE.test(text)
+}
+
+function detectParagraphDir(explicitDir, plainText, defaultDir = 'ltr') {
+    if (explicitDir === 'rtl' || explicitDir === 'ltr')
+        return explicitDir
+    if (typeof plainText === 'string') {
+        for (const ch of plainText) {
+            if (RTL_STRONG_RE.test(ch)) return 'rtl'
+            if (LTR_STRONG_RE.test(ch)) return 'ltr'
+        }
+    }
+    return defaultDir === 'rtl' ? 'rtl' : 'ltr'
+}
+
+/**
+ * Splits a text node into contiguous RTL / LTR runs so mixed Persian + English
+ * text receives explicit <w:rtl/> or <w:rtl w:val="0"/> in OOXML.
+ * Trailing neutral punctuation (e.g., '.' after an English word at the end of
+ * a Persian sentence) is attached to the paragraph base direction so Word
+ * renders it on the visual end of the sentence.
+ */
+function splitByBidi(text, paragraphIsRtl) {
+    const runs = []
+    let currentText = ''
+    let currentIsRtl = null
+
+    for (const ch of text) {
+        let dir = null
+        if (RTL_STRONG_RE.test(ch)) dir = true
+        else if (LTR_STRONG_RE.test(ch)) dir = false
+
+        if (dir === null) {
+            if (currentIsRtl === null) currentIsRtl = paragraphIsRtl
+            currentText += ch
+        } else if (currentIsRtl === null || dir === currentIsRtl) {
+            currentIsRtl = dir
+            currentText += ch
+        } else {
+            runs.push({ text: currentText, isRtl: currentIsRtl })
+            currentText = ch
+            currentIsRtl = dir
+        }
+    }
+    if (currentText) {
+        runs.push({ text: currentText, isRtl: currentIsRtl === null ? paragraphIsRtl : currentIsRtl })
+    }
+
+    if (runs.length > 1) {
+        const last = runs[runs.length - 1]
+        const trailingMatch = last.text.match(TRAILING_NEUTRAL_RE)
+        if (trailingMatch && trailingMatch[1] && trailingMatch[2] && last.isRtl !== paragraphIsRtl) {
+            last.text = trailingMatch[1]
+            runs.push({ text: trailingMatch[2], isRtl: paragraphIsRtl })
+        }
+    }
+
+    return runs
+}
+
+function html2ooxml(html, style = '', options = {}) {
     if (html === '')
         return html
     if (!html.match(/^<.+>/))
         html = `<p>${html}</p>`
     html = html.replace(/<comment.*?>/g, '').replace(/<\/comment>/g, '') // Clean comment tags
+
+    const opts = options && typeof options === 'object' ? options : {}
+    const defaultDir = opts.defaultDir === 'rtl' ? 'rtl' : 'ltr'
+    const bidiLang = opts.bidiLang || 'fa-IR'
+    const csFont = opts.csFont || null
+
     var doc = new docx.Document({sections:[]});
     var paragraphs = []
-    var cParagraph = null
+    var cBlock = null
     var cRunProperties = {}
     var cParagraphProperties = {}
     var list_state = []
+    var list_dir_stack = []
+    var blockquote_dir_stack = []
     var inCodeBlock = false
+    var inInlineCode = false
+
+    function startBlock(props, attribs, forceCode = false) {
+        const explicitDir = (attribs && attribs.dir)
+            || list_dir_stack[list_dir_stack.length - 1]
+            || blockquote_dir_stack[blockquote_dir_stack.length - 1]
+            || null
+        cBlock = {
+            props: { ...props },
+            explicitDir: forceCode ? 'ltr' : (explicitDir === 'rtl' || explicitDir === 'ltr' ? explicitDir : null),
+            inCode: forceCode,
+            tokens: []
+        }
+    }
+
+    function flushBlock() {
+        if (!cBlock) return
+
+        const rawText = cBlock.tokens
+            .filter(t => t.type === 'text')
+            .map(t => t.text)
+            .join('')
+
+        const hasExplicitRtl = cBlock.explicitDir === 'rtl'
+        const hasRtlContent = containsRtl(rawText)
+        const dir = cBlock.inCode ? 'ltr' : detectParagraphDir(cBlock.explicitDir, rawText, defaultDir)
+        const isRtl = dir === 'rtl'
+        const useBidiXml = isRtl || hasExplicitRtl || hasRtlContent || (defaultDir === 'rtl')
+
+        const pProps = { ...cBlock.props }
+        if (cBlock.inCode) {
+            if (defaultDir === 'rtl') {
+                pProps.bidirectional = false
+                pProps.alignment = docx.AlignmentType.LEFT
+            }
+        } else if (isRtl) {
+            pProps.bidirectional = true
+            if (!pProps.alignment && !pProps.heading) {
+                pProps.alignment = docx.AlignmentType.RIGHT
+            }
+        } else if (useBidiXml && cBlock.explicitDir === 'ltr' && !pProps.alignment) {
+            pProps.bidirectional = false
+        }
+
+        const p = new docx.Paragraph(pProps)
+        for (const token of cBlock.tokens) {
+            if (token.type === 'break') {
+                p.addChildElement(new docx.Run({ break: 1 }))
+                continue
+            }
+            if (token.type === 'raw') {
+                p.addChildElement(token.element)
+                continue
+            }
+
+            if (cBlock.inCode) {
+                p.addChildElement(new docx.TextRun({ ...token.props, text: token.text }))
+                continue
+            }
+
+            if (token.isCode) {
+                const runOpts = { ...token.props, text: token.text }
+                if (isRtl) runOpts.rightToLeft = false
+                p.addChildElement(new docx.TextRun(runOpts))
+                continue
+            }
+
+            if (!isRtl) {
+                // Pure-LTR paragraph: preserve exact upstream XML output
+                p.addChildElement(new docx.TextRun({ ...token.props, text: token.text }))
+                continue
+            }
+
+            for (const seg of splitByBidi(token.text, true)) {
+                const runOpts = {
+                    ...token.props,
+                    text: seg.text,
+                    rightToLeft: seg.isRtl
+                }
+                if (seg.isRtl) {
+                    runOpts.language = { bidirectional: bidiLang }
+                    if (csFont) runOpts.font = { cs: csFont }
+                    if (runOpts.bold) runOpts.boldComplexScript = true
+                    if (runOpts.italics) runOpts.italicsComplexScript = true
+                }
+                p.addChildElement(new docx.TextRun(runOpts))
+            }
+        }
+
+        paragraphs.push(p)
+        cBlock = null
+    }
+
     var parser = new htmlparser.Parser(
     {
         onopentag(tag, attribs) {
             if (tag === "h1") {
-                cParagraph = new docx.Paragraph({heading: 'Heading1'})
+                startBlock({ heading: 'Heading1' }, attribs)
             }
             else if (tag === "h2") {
-                cParagraph = new docx.Paragraph({heading: 'Heading2'})
+                startBlock({ heading: 'Heading2' }, attribs)
             }
             else if (tag === "h3") {
-                cParagraph = new docx.Paragraph({heading: 'Heading3'})
+                startBlock({ heading: 'Heading3' }, attribs)
             }
             else if (tag === "h4") {
-                cParagraph = new docx.Paragraph({heading: 'Heading4'})
+                startBlock({ heading: 'Heading4' }, attribs)
             }
             else if (tag === "h5") {
-                cParagraph = new docx.Paragraph({heading: 'Heading5'})
+                startBlock({ heading: 'Heading5' }, attribs)
             }
             else if (tag === "h6") {
-                cParagraph = new docx.Paragraph({heading: 'Heading6'})
+                startBlock({ heading: 'Heading6' }, attribs)
             }
             else if (tag === "div" || tag === "p") {
                 if (style && typeof style === 'string')
                     cParagraphProperties.style = style
-                cParagraph = new docx.Paragraph(cParagraphProperties)
+                startBlock(cParagraphProperties, attribs)
+            }
+            else if (tag === "blockquote") {
+                const bDir = attribs && (attribs.dir === 'rtl' || attribs.dir === 'ltr') ? attribs.dir : null
+                blockquote_dir_stack.push(bDir)
             }
             else if (tag === "pre") {
                 inCodeBlock = true
-                cParagraph = new docx.Paragraph({style: "Code"})
+                startBlock({ style: "Code" }, attribs, true)
             }
             else if (tag === "b" || tag === "strong") {
                 cRunProperties.bold = true
@@ -70,11 +254,12 @@ function html2ooxml(html, style = '') {
             }
             else if (tag === "br") {
                 if (inCodeBlock) {
-                    paragraphs.push(cParagraph)
-                    cParagraph = new docx.Paragraph({style: "Code"})
+                    flushBlock()
+                    startBlock({ style: "Code" }, null, true)
                 }
-                else
-                    cParagraph.addChildElement(new docx.Run({break: 1}))
+                else if (cBlock) {
+                    cBlock.tokens.push({ type: 'break' })
+                }
             }
             else if (tag === "ul") {
                 list_state.push('bullet')
@@ -90,16 +275,19 @@ function html2ooxml(html, style = '') {
                     cParagraphProperties.numbering = {reference: 2, level: level}
                 else
                     cParagraphProperties.bullet = {level: 0}
+                const liDir = attribs && (attribs.dir === 'rtl' || attribs.dir === 'ltr') ? attribs.dir : null
+                list_dir_stack.push(liDir)
             }
             else if (tag === "code") {
                 cRunProperties.style = "CodeChar"
+                if (!inCodeBlock) inInlineCode = true
             }
             else if (tag === "legend" && attribs && attribs.alt !== "undefined") {
                 var label = attribs.label || "Figure"
-                cParagraph = new docx.Paragraph({style: "Caption", alignment: docx.AlignmentType.CENTER})
-                cParagraph.addChildElement(new docx.TextRun(`${label} `))
-                cParagraph.addChildElement(new docx.SimpleField(`SEQ ${label}`, '1'))
-                cParagraph.addChildElement(new docx.TextRun(` - ${attribs.alt}`))
+                startBlock({ style: "Caption", alignment: docx.AlignmentType.CENTER }, attribs)
+                cBlock.tokens.push({ type: 'text', text: `${label} `, props: {}, isCode: false })
+                cBlock.tokens.push({ type: 'raw', element: new docx.SimpleField(`SEQ ${label}`, '1') })
+                cBlock.tokens.push({ type: 'text', text: ` - ${attribs.alt}`, props: {}, isCode: false })
             } else if (tag === "span" && inCodeBlock) {
                 var hljsClassName = attribs["class"];
 
@@ -125,19 +313,28 @@ function html2ooxml(html, style = '') {
         },
 
         ontext(text) {
-            if (text && cParagraph) {
-                cRunProperties.text = text
-                cParagraph.addChildElement(new docx.TextRun(cRunProperties))
+            if (text && cBlock) {
+                cBlock.tokens.push({
+                    type: 'text',
+                    text,
+                    props: { ...cRunProperties },
+                    isCode: inCodeBlock || inInlineCode
+                })
             }
         },
 
         onclosetag(tag) {
             if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div', 'p', 'pre', 'legend'].includes(tag)) {
-                paragraphs.push(cParagraph)
-                cParagraph = null
+                flushBlock()
                 cParagraphProperties = {}
                 if (tag === 'pre')
                     inCodeBlock = false
+            }
+            else if (tag === "blockquote") {
+                blockquote_dir_stack.pop()
+            }
+            else if (tag === "li") {
+                list_dir_stack.pop()
             }
             else if (tag === "b" || tag === "strong") {
                 delete cRunProperties.bold
@@ -162,6 +359,7 @@ function html2ooxml(html, style = '') {
             }
             else if (tag === "code") {
                 delete cRunProperties.style
+                inInlineCode = false
             } else if (tag === "span" && inCodeBlock) {
                 delete cRunProperties.color
                 delete cRunProperties.italics
@@ -198,6 +396,13 @@ function html2ooxml(html, style = '') {
     return dataXml
         
 }
+
+html2ooxml.isRtlLanguage = isRtlLanguage
+html2ooxml.getBidiLangTag = getBidiLangTag
+html2ooxml.detectParagraphDir = detectParagraphDir
+html2ooxml.splitByBidi = splitByBidi
+html2ooxml.containsRtl = containsRtl
+
 module.exports = html2ooxml
 
 function getHighlightColor(hexColor) {

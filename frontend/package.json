@@ -53,6 +53,7 @@
     "autoprefixer": "^10.4.23",
     "fake-indexeddb": "^6.2.5",
     "jsdom": "^27.4.0",
+    "postcss-rtlcss": "^6.1.0",
     "vitest": "^4.0.16"
   },
   "engines": {

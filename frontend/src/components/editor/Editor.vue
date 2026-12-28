@@ -133,6 +133,27 @@
                 </div>
                 <q-separator vertical class="q-mx-sm" v-if="toolbar.indexOf('list') !== -1" />
 
+                <div v-if="toolbar.indexOf('format') !== -1 || toolbar.indexOf('direction') !== -1">
+                    <q-btn flat size="sm" dense
+                    :class="{ 'is-active': isBlockDir('rtl') }"
+                    data-testid="editor-dir-rtl"
+                    @click="editor.chain().focus().setTextDirection(isBlockDir('rtl') ? null : 'rtl').run()"
+                    >
+                        <q-tooltip :delay="500" class="text-bold">Right-to-Left (RTL)</q-tooltip>
+                        <q-icon name="format_textdirection_r_to_l" />
+                    </q-btn>
+
+                    <q-btn flat size="sm" dense
+                    :class="{ 'is-active': isBlockDir('ltr') }"
+                    data-testid="editor-dir-ltr"
+                    @click="editor.chain().focus().setTextDirection(isBlockDir('ltr') ? null : 'ltr').run()"
+                    >
+                        <q-tooltip :delay="500" class="text-bold">Left-to-Right (LTR)</q-tooltip>
+                        <q-icon name="format_textdirection_l_to_r" />
+                    </q-btn>
+                </div>
+                <q-separator vertical class="q-mx-sm" v-if="toolbar.indexOf('format') !== -1 || toolbar.indexOf('direction') !== -1" />
+
                 <div v-if="toolbar.indexOf('code') !== -1">
                     <q-btn flat size="sm" dense
                     :class="{ 'is-active': editor.isActive('code') }"
@@ -328,6 +349,7 @@ import TrailingNode from './editor-trailing-node'
 import CodeBlockComponent from './editor-code-block'
 import CommentExtension from './editor-comment-extension'
 import AiAnchor, { getAiAnchorState } from './editor-ai-anchor'
+import TextDirection from './editor-direction'
 
 import { ref, computed } from 'vue'
 import { LanguageTool } from './editor-spellcheck'
@@ -453,6 +475,7 @@ export default {
                     }),
                     CommentExtension,
                     AiAnchor,
+                    TextDirection,
 
                     LanguageTool.configure({
                         language: 'auto',
@@ -618,7 +641,7 @@ export default {
                     var value = part.value.replace(/<p><\/p>/g, '<p><br></p>')
                     if (part.added || part.removed) {
                         value = value
-                        .replace(/(<p>)(.+?)(<\/p>|$)/g, `$1<span class="${diffclass}">$2</span>$3`) // Insert span diffclass in paragraphs
+                        .replace(/(<p(?:\s[^>]*)?>)(.+?)(<\/p>|$)/g, `$1<span class="${diffclass}">$2</span>$3`) // Insert span diffclass in paragraphs
                         .replace(/(<pre><code>)(.+?)(<\/code><\/pre>|$)/g, `$1<span class="${diffclass}">$2</span>$3`) // Insert span diffclass in codeblocks
                         .replace(/(^[^<].*?)(<|$)/g, `<span class="${diffclass}">$1</span>$2`) // Insert span diffclass if text only
                     }
@@ -630,6 +653,13 @@ export default {
     },
 
     methods: {
+        isBlockDir(dir) {
+            if (!this.editor) return false
+            return ['paragraph', 'heading', 'listItem', 'blockquote'].some(type =>
+                this.editor.isActive(type, { dir })
+            )
+        },
+
         triggerImageUpload() {
             this.$refs.imageInput?.click()
         },

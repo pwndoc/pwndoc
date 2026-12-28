@@ -241,3 +241,78 @@
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.4; transform: scale(0.75); }
 }
+
+/* === Persian / Bidirectional (Auto RTL-LTR) Support === */
+/* Fallback Persian font stack for air-gapped enterprise environments;
+   drop Vazirmatn .woff2 files in src/assets/fonts/ and add @font-face to bundle locally. */
+:root {
+    --fa-font-family: "Vazirmatn", "IRANSansX", "Tahoma", "Roboto", sans-serif;
+}
+
+html[dir="rtl"] body,
+html[lang="fa-IR"] body {
+    font-family: var(--fa-font-family);
+}
+
+.ProseMirror p,
+.ProseMirror h1,
+.ProseMirror h2,
+.ProseMirror h3,
+.ProseMirror h4,
+.ProseMirror h5,
+.ProseMirror h6,
+.ProseMirror li,
+.ProseMirror blockquote,
+.ProseMirror td,
+.ProseMirror th {
+    unicode-bidi: plaintext;
+    text-align: start;
+}
+
+.ProseMirror [dir="rtl"] {
+    /* rtl:ignore */
+    direction: rtl;
+    /* rtl:ignore */
+    text-align: right;
+    unicode-bidi: isolate;
+}
+
+.ProseMirror [dir="ltr"] {
+    /* rtl:ignore */
+    direction: ltr;
+    /* rtl:ignore */
+    text-align: left;
+    unicode-bidi: isolate;
+}
+
+input[type="text"],
+input[type="search"],
+input:not([type]),
+textarea {
+    unicode-bidi: plaintext;
+    text-align: start;
+}
+
+.q-item__label,
+.q-table td,
+.q-table th,
+.q-chip__content {
+    unicode-bidi: plaintext;
+}
+
+/* Strictly keep code blocks, inline code, and technical strings LTR */
+.ProseMirror pre,
+pre {
+    /* rtl:ignore */
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+    /* rtl:ignore */
+    text-align: left !important;
+}
+
+.ProseMirror code,
+code {
+    /* rtl:ignore */
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+}

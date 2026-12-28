@@ -2,6 +2,8 @@ import { defineConfig } from '#q-app/wrappers'
 import path from 'node:path'
 import fs from 'node:fs'
 import autoprefixer from 'autoprefixer'
+import postcssRTLCSS from 'postcss-rtlcss'
+import { Mode } from 'postcss-rtlcss/options'
 
 export default defineConfig((ctx) => {
   return {
@@ -48,6 +50,7 @@ export default defineConfig((ctx) => {
       },
       postcss: {
         plugins: [
+          postcssRTLCSS({ mode: Mode.Override }),
           autoprefixer
         ]
       }

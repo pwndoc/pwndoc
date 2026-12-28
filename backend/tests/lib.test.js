@@ -1241,5 +1241,56 @@ module.exports = function () {
       })
     })
 
+    describe('Persian / BiDi OOXML support tests', () => {
+      it('Adds w:bidi and splits mixed Persian + English runs with trailing period in RTL', () => {
+        var html = '<p>مقدار برابر است با true.</p>'
+        var ooxml = html2ooxml(html)
+        expect(ooxml).toContain('<w:bidi/>')
+        expect(ooxml).toContain('<w:jc w:val="right"/>')
+        expect(ooxml).toContain('<w:rtl/>')
+        expect(ooxml).toContain('<w:rtl w:val="0"/>')
+        expect(ooxml).toContain('<w:lang w:bidi="fa-IR"/>')
+        // Trailing ASCII '.' must be placed in an RTL run after the LTR word
+        expect(ooxml).toMatch(/true<\/w:t><\/w:r><w:r><w:rPr>[\s\S]*?<w:rtl\/>[\s\S]*?<\/w:rPr><w:t xml:space="preserve">\.<\/w:t><\/w:r>/)
+      })
+
+      it('Respects explicit dir="rtl" and keeps inline code and pre blocks LTR', () => {
+        var html = '<p dir="rtl">دستور <code>curl https://example.com</code> اجرا شد.</p><pre><code>GET /admin HTTP/1.1</code></pre>'
+        var ooxml = html2ooxml(html, '', { defaultDir: 'rtl', bidiLang: 'fa-IR' })
+        expect(ooxml).toContain('<w:bidi/>')
+        expect(ooxml).toContain('<w:bidi w:val="0"/>')
+        expect(ooxml).toContain('<w:rStyle w:val="CodeChar"/>')
+        expect(ooxml).toContain('<w:rtl w:val="0"/>')
+        expect(ooxml).toContain('curl https://example.com')
+      })
+
+      it('Propagates dir="rtl" from li to inner paragraph', () => {
+        var html = '<ul><li dir="rtl"><p>آسیب‌پذیری SQL Injection یافت شد.</p></li></ul>'
+        var ooxml = html2ooxml(html)
+        expect(ooxml).toContain('<w:bidi/>')
+        expect(ooxml).toContain('<w:rtl/>')
+        expect(ooxml).toContain('<w:rtl w:val="0"/>')
+      })
+
+      it('Adds boldComplexScript and italicsComplexScript on styled Persian runs', () => {
+        var html = '<p><strong>متن</strong> <em>مهم</em></p>'
+        var ooxml = html2ooxml(html)
+        expect(ooxml).toContain('<w:bCs/>')
+        expect(ooxml).toContain('<w:iCs/>')
+      })
+
+      it('Uses RFC 5987 Content-Disposition for Persian filenames in SendFile', () => {
+        var httpResponse = require('../src/lib/httpResponse')
+        var headers = {}
+        var res = {
+          set: (h) => { Object.assign(headers, h) },
+          status: () => ({ send: () => {} })
+        }
+        httpResponse.SendFile(res, 'گزارش آزمون نفوذ.docx', Buffer.from('ok'))
+        expect(headers['Content-Disposition']).toContain("filename*=UTF-8''")
+        expect(headers['Content-Disposition']).toContain(encodeURIComponent('گزارش آزمون نفوذ.docx'))
+      })
+    })
+
   })
 }

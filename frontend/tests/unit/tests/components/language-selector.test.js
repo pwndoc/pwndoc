@@ -40,14 +40,27 @@ describe('LanguageSelector Component', () => {
     const wrapper = createWrapper()
 
     const options = wrapper.vm.langOptions
-    expect(options).toHaveLength(5)
+    expect(options).toHaveLength(6)
     expect(options).toEqual([
       { value: 'en-US', label: 'English' },
       { value: 'fr-FR', label: 'Français' },
       { value: 'zh-CN', label: '中文' },
       { value: 'de-DE', label: 'Deutsch' },
-      { value: 'pt-BR', label: 'Portuguese' }
+      { value: 'pt-BR', label: 'Portuguese' },
+      { value: 'fa-IR', label: 'فارسی' }
     ])
+  })
+
+  it('should set html dir to rtl when fa-IR is selected', async () => {
+    const wrapper = createWrapper()
+    await wrapper.vm.$nextTick()
+
+    wrapper.vm.lang = 'fa-IR'
+    await wrapper.vm.$nextTick()
+
+    expect(localStorage.getItem('system_language')).toBe('fa-IR')
+    expect(document.documentElement.getAttribute('dir')).toBe('rtl')
+    expect(document.documentElement.getAttribute('lang')).toBe('fa-IR')
   })
 
   it('should update localStorage when lang changes', async () => {

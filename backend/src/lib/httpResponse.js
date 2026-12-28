@@ -28,7 +28,10 @@ function NoContent(res, data){
 exports.NoContent = NoContent;
 
 function SendFile(res, filename, file){
-    res.set({"Content-Disposition": `attachment; filename="${filename}"`});
+    const safeName = String(filename || 'report').replace(/[\r\n"]/g, '_');
+    const asciiFallback = safeName.replace(/[^\x20-\x7E]/g, '_') || 'report';
+    const encoded = encodeURIComponent(safeName);
+    res.set({"Content-Disposition": `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`});
     res.status(200).send(file);
 }
 exports.SendFile = SendFile;

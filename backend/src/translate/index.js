@@ -6,6 +6,11 @@ function setLocale(locale) {
 }
 exports.setLocale = setLocale
 
+function getLocale() {
+    return gLocale
+}
+exports.getLocale = getLocale
+
 function translate(message, locale = gLocale) {
     try {
         let availableLocales = fs.readdirSync(__dirname)

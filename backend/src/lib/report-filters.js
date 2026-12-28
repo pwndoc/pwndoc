@@ -218,7 +218,10 @@ defaultFilters.map = function(input, filter) {
 
 // Replace newlines in office XML format: {@input | NewLines}
 defaultFilters.NewLines = function(input) {
-    var pre = '<w:p><w:r><w:t>';
+    const locale = translate.getLocale();
+    const isRtl = html2ooxml.isRtlLanguage(locale) || html2ooxml.containsRtl(input);
+    var pPr = isRtl ? '<w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr>' : '';
+    var pre = `<w:p>${pPr}<w:r><w:t>`;
     var post = '</w:t></w:r></w:p>';
     var lineBreak = '<w:br/>';
     var result = '';
@@ -228,20 +231,45 @@ defaultFilters.NewLines = function(input) {
     input = utils.escapeXMLEntities(input);
     var inputArray = input.split(/\n\n+/g);
     inputArray.forEach(p => {
-        result += `${pre}${p.replace(/\n/g, lineBreak)}${post}`
+        if (isRtl) {
+            const pIsRtl = html2ooxml.detectParagraphDir(null, p, html2ooxml.isRtlLanguage(locale) ? 'rtl' : 'ltr') === 'rtl';
+            const localPPr = pIsRtl ? '<w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr>' : '';
+            result += `<w:p>${localPPr}`;
+            const lines = p.split(/\n/g);
+            lines.forEach((line, idx) => {
+                if (idx > 0) result += `<w:r>${lineBreak}</w:r>`;
+                const segs = html2ooxml.splitByBidi(line, pIsRtl);
+                segs.forEach(seg => {
+                    const rPr = seg.isRtl
+                        ? `<w:rPr><w:rtl/><w:lang w:bidi="${html2ooxml.getBidiLangTag(locale)}"/></w:rPr>`
+                        : `<w:rPr><w:rtl w:val="0"/></w:rPr>`;
+                    result += `<w:r>${rPr}<w:t xml:space="preserve">${seg.text}</w:t></w:r>`;
+                });
+            });
+            result += '</w:p>';
+        } else {
+            result += `${pre}${p.replace(/\n/g, lineBreak)}${post}`
+        }
     });
-    // input = input.replace(/\n/g, lineBreak);
-    // return pre + input + post;
     return result;
 }
 
 // Embeds input within OOXML paragraph tags, applying an optional style name to it: {@input | p: 'Some style'}
 defaultFilters.p = function(input, style = null) {
+    const locale = translate.getLocale();
+    const isRtl = html2ooxml.isRtlLanguage(locale);
     let result = '<w:p>';
+    let pPr = '';
 
     if (style !== null ) {
         let style_parsed = style.replaceAll(' ', '');
-        result += '<w:pPr><w:pStyle w:val="' + style_parsed + '"/></w:pPr>';
+        pPr += '<w:pStyle w:val="' + style_parsed + '"/>';
+    }
+    if (isRtl) {
+        pPr += '<w:bidi/>';
+    }
+    if (pPr) {
+        result += '<w:pPr>' + pPr + '</w:pPr>';
     }
     result += input + '</w:p>';
 
@@ -323,10 +351,14 @@ defaultFilters.where = function(input, query) {
 
 // Convert HTML data to Open Office XML format: {@input | convertHTML: 'customStyle'}
 defaultFilters.convertHTML = function(input, style) {
+    const locale = translate.getLocale();
+    const bidiOptions = html2ooxml.isRtlLanguage(locale)
+        ? { defaultDir: 'rtl', bidiLang: html2ooxml.getBidiLangTag(locale) }
+        : {};
     if (typeof input === 'undefined')
-        var result = html2ooxml('')
+        var result = html2ooxml('', style, bidiOptions)
     else
-        var result = html2ooxml(input.replace(/(<p><\/p>)+$/, ''), style)
+        var result = html2ooxml(input.replace(/(<p><\/p>)+$/, ''), style, bidiOptions)
     return result;
 }
 

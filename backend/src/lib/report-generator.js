@@ -728,9 +728,9 @@ async function prepAuditData(data, settings) {
                     var label = field.label
                 }
                 if (fieldType === 'text')
-                    tmpFinding[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\w]/g, '_')] = await splitHTMLParagraphs(field.text)
+                    tmpFinding[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\p{L}\p{N}_]/gu, '_')] = await splitHTMLParagraphs(field.text)
                 else if (fieldType !== 'space')
-                    tmpFinding[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\w]/g, '_')] = field.text
+                    tmpFinding[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\p{L}\p{N}_]/gu, '_')] = field.text
             }
         }
         result.findings.push(tmpFinding)
@@ -763,9 +763,9 @@ async function prepAuditData(data, settings) {
                 var fieldType = field.customField.fieldType
                 var label = field.customField.label
                 if (fieldType === 'text')
-                    formatSection[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\w]/g, '_')] = await splitHTMLParagraphs(field.text)
+                    formatSection[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\p{L}\p{N}_]/gu, '_')] = await splitHTMLParagraphs(field.text)
                 else if (fieldType !== 'space')
-                    formatSection[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\w]/g, '_')] = field.text
+                    formatSection[_.deburr(label.toLowerCase()).replace(/\s/g, '').replace(/[^\p{L}\p{N}_]/gu, '_')] = field.text
             }
         }
         result[section.field] = formatSection
